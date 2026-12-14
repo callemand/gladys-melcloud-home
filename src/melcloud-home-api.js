@@ -27,8 +27,20 @@ export const API_ENDPOINT = 'https://mobile.bff.melcloudhome.com';
 export const WS_HASH_ENDPOINT =
   'https://6x2dgdulg7omjsxalnhmo4ynba0dcgwk.lambda-url.eu-west-1.on.aws/';
 
-// How far back getWifiSignal looks for the newest reading.
-export const WIFI_SIGNAL_WINDOW_HOURS = 6;
+// The telemetry window of getWifiSignal. One hour, as measured by the Home
+// Assistant integration (its ADR-028): the response opens with the unit's last
+// reading before `from`, even hours old, then covers about one hour from
+// `from` whatever `to` is, so a wider window only returns older data.
+export const WIFI_SIGNAL_WINDOW_HOURS = 1;
+
+// The headers the telemetry call is sent with: those of the request the Home
+// Assistant integration recorded against the live API (its VCR cassette
+// test_get_wifi_signal.yaml), the mobile app's User-Agent included. Sent with
+// axios's own headers, this call answered HTTP 500 on a real account.
+const TELEMETRY_HEADERS = {
+  Accept: 'application/json',
+  'User-Agent': 'MonitorAndControl.App.Mobile/52 CFNetwork/3860.400.51 Darwin/25.3.0',
+};
 
 /**
  * Format a date the way the telemetry endpoint expects: UTC, to the minute.
@@ -159,24 +171,27 @@ export class MELCloudHomeApi {
    * Fetch the latest Wi-Fi signal the unit's adapter uploaded, from the
    * telemetry series the MELCloud Home app charts. The top-level `rssi` of
    * `/context` stopped updating in September 2026, hence this call. Some
-   * adapters upload every few minutes, others only on a change: the window
-   * reaches back `hours` so a steady signal is still found.
+   * adapters upload every few minutes, others only on a change; either way
+   * the response starts with the last reading before the window.
    * @param {string} unitId - The unit id.
-   * @param {object} [options] - Options.
-   * @param {number} [options.hours] - How far back to look.
-   * @returns {Promise<{value: number, time: Date}|null>} The newest reading, or null.
+   * @returns {Promise<{value: number, time: Date}|null>} The newest reading, or
+   *   null when the response holds none (an empty answer, or a 304).
    */
-  async getWifiSignal(unitId, { hours = WIFI_SIGNAL_WINDOW_HOURS } = {}) {
+  async getWifiSignal(unitId) {
     const accessToken = await this.getAccessToken();
     const to = new Date(this.now());
-    const from = new Date(to.getTime() - hours * 3600 * 1000);
-    const { data } = await this.client.get(
+    const from = new Date(to.getTime() - WIFI_SIGNAL_WINDOW_HOURS * 3600 * 1000);
+    const { status, data } = await this.client.get(
       `${API_ENDPOINT}/telemetry/telemetry/actual/${encodeURIComponent(unitId)}`,
       {
-        headers: { Authorization: `Bearer ${accessToken}` },
+        headers: { ...TELEMETRY_HEADERS, Authorization: `Bearer ${accessToken}` },
         params: { from: toTelemetryTime(from), to: toTelemetryTime(to), measure: 'rssi' },
+        validateStatus: (code) => (code >= 200 && code < 300) || code === 304,
       },
     );
+    if (status === 304) {
+      return null;
+    }
     let latest = null;
     ((data && data.measureData) || []).forEach((measure) => {
       ((measure && measure.values) || []).forEach((point) => {

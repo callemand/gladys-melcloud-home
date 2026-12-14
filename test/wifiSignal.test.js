@@ -44,7 +44,9 @@ test('no reading or a failed request publishes nothing', async () => {
   assert.equal(await empty.read('u1', 'f1'), null);
   const failing = createWifiSignalReader({
     getWifiSignal: async () => {
-      throw new Error('HTTP 503');
+      throw Object.assign(new Error('Request failed with status code 500'), {
+        response: { status: 500, data: { title: 'An error occurred' } },
+      });
     },
   });
   assert.equal(await failing.read('u1', 'f1'), null);

@@ -11,6 +11,21 @@ import { logger } from '@gladysassistant/integration-sdk';
 export const WIFI_SIGNAL_INTERVAL = 30 * 60 * 1000;
 
 /**
+ * The start of the body of a failed request, for the log: what MELCloud says
+ * about an error tells more than its status code.
+ * @param {Error} error - The error of the request.
+ * @returns {string} " (body: ...)", or "" when there is none.
+ */
+function describeBody(error) {
+  const data = error && error.response && error.response.data;
+  if (data === undefined || data === null || data === '') {
+    return '';
+  }
+  const text = typeof data === 'string' ? data : JSON.stringify(data);
+  return ` (body: ${text.replace(/\s+/g, ' ').slice(0, 200)})`;
+}
+
+/**
  * Build the reader that turns the newest reading of each unit into a state to
  * publish, once per reading.
  * @param {object} options - Options.
@@ -34,10 +49,13 @@ export function createWifiSignalReader({ getWifiSignal }) {
       try {
         reading = await getWifiSignal(unitId);
       } catch (e) {
-        logger.warn(`MELCloud Home: no Wi-Fi signal for unit ${unitId}: ${e.message}`);
+        logger.warn(
+          `MELCloud Home: no Wi-Fi signal for unit ${unitId}: ${e.message}${describeBody(e)}`,
+        );
         return null;
       }
       if (!reading) {
+        logger.debug(`MELCloud Home: no Wi-Fi signal reading for unit ${unitId} this time`);
         return null;
       }
       const time = reading.time.getTime();
