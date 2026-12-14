@@ -70,6 +70,22 @@ function rememberCommands(reportedStates, changes) {
 }
 
 /**
+ * Publish the states read from a unit. The numeric ones go out on every read,
+ * with the commanded values on top; a text state (the unit's error) only when
+ * it changed, as the core asks: it is the same "OK" read after read.
+ * @param {Array} states - The states of one unit.
+ * @returns {Promise<void>} Nothing.
+ */
+async function publishUnitStates(states) {
+  const applied = pendingStates.apply(states);
+  await gladys.publishStates(applied.filter((state) => 'state' in state));
+  const texts = applied.filter((state) => !('state' in state));
+  if (texts.length > 0) {
+    await gladys.publishChangedStates(texts);
+  }
+}
+
+/**
  * (Re)build the API client from the current config and check the connection.
  * @returns {Promise<void>} Nothing.
  */
@@ -180,7 +196,7 @@ async function refreshAllStates() {
   for (const device of devices) {
     const states = await registry.readStates(api, device);
     if (states) {
-      await gladys.publishStates(pendingStates.apply(states));
+      await publishUnitStates(states);
     }
   }
   refreshWidgets();
@@ -379,7 +395,7 @@ gladys.onPoll(async (device) => {
   }
   const states = await registry.readStates(api, device);
   if (states) {
-    await gladys.publishStates(pendingStates.apply(states));
+    await publishUnitStates(states);
   }
 });
 
