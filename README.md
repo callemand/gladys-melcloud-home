@@ -21,12 +21,14 @@ Air-to-air units (air conditioners) are exposed with:
 - **Vertical swing** and **Horizontal swing** — vane position, on the units that
   have vanes
 - **Wi-Fi signal** — read-only, in dBm, from the telemetry series
-  (`measure=rssi`) every 30 minutes, stamped with the time of the reading
+  (`measure=rssi`) every 30 minutes (a failed read is tried again 2 minutes
+  later), stamped with the time of the reading
 - **Error code** — read-only text: `OK`, or the unit's `ErrorCode` when `IsInError`
 
 A **MELCloud heat pump** dashboard widget ("PAC MELCloud" in French) drives one
-air-to-air unit: room and target temperatures with their 24 h curve, its state,
-and power, setpoint and settings buttons.
+air-to-air unit: room and target temperatures with their 24 h curve, its state
+(with the Wi-Fi signal, and the error code while the unit reports one), and
+power, setpoint and settings buttons.
 
 Air-to-water units (Ecodan heat pumps) are supported too: power, zone-1 set
 point and room temperature, hot water tank set point, tank temperature, forced

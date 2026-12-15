@@ -60,9 +60,8 @@ const LABELS = {
   turnOn: text('Turn on', 'Allumer', 'Einschalten', 'Encender'),
   turnOff: text('Turn off', 'Éteindre', 'Ausschalten', 'Apagar'),
   settings: text('Settings', 'Réglages', 'Einstellungen', 'Ajustes'),
-  // German and Spanish come with the pull request, once the rows are tested.
-  wifi: { en: 'Wi-Fi', fr: 'Wi-Fi' },
-  error: { en: 'Error', fr: 'Erreur' },
+  wifi: text('Wi-Fi', 'Wi-Fi', 'WLAN', 'Wi-Fi'),
+  error: text('Error', 'Erreur', 'Fehler', 'Error'),
   turnedOn: text('Starting up', 'En cours de démarrage', 'Wird gestartet', 'Arrancando'),
   turnedOff: text('Shutting down', "En cours d'extinction", 'Wird ausgeschaltet', 'Apagándose'),
   settingsSent: text(
