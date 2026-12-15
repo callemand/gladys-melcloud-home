@@ -5,6 +5,7 @@
 //   - GET  /context               -> buildings + air-to-air / air-to-water units
 //   - PUT  /monitor/ataunit/{id}   -> command an air-to-air unit
 //   - PUT  /monitor/atwunit/{id}   -> command an air-to-water unit
+//   - GET  /telemetry/telemetry/actual/{id}?measure=rssi -> Wi-Fi signal
 //   - GET  <ws hash endpoint>      -> credential for the real-time WebSocket
 // -----------------------------------------------------------------------------
 
@@ -25,6 +26,44 @@ export const API_ENDPOINT = 'https://mobile.bff.melcloudhome.com';
 // This request carries the account access token, so re-verify before changing.
 export const WS_HASH_ENDPOINT =
   'https://6x2dgdulg7omjsxalnhmo4ynba0dcgwk.lambda-url.eu-west-1.on.aws/';
+
+// The telemetry window of getWifiSignal. One hour, as measured by the Home
+// Assistant integration (its ADR-028): the response opens with the unit's last
+// reading before `from`, even hours old, then covers about one hour from
+// `from` whatever `to` is, so a wider window only returns older data.
+export const WIFI_SIGNAL_WINDOW_HOURS = 1;
+
+// The headers the telemetry call is sent with: those of the request the Home
+// Assistant integration recorded against the live API (its VCR cassette
+// test_get_wifi_signal.yaml), the mobile app's User-Agent included. Sent with
+// axios's own headers, this call answered HTTP 500 on a real account.
+const TELEMETRY_HEADERS = {
+  Accept: 'application/json',
+  'User-Agent': 'MonitorAndControl.App.Mobile/52 CFNetwork/3860.400.51 Darwin/25.3.0',
+};
+
+/**
+ * Format a date the way the telemetry endpoint expects: UTC, to the minute.
+ * @param {Date} date - The date.
+ * @returns {string} e.g. "2026-11-23 10:15".
+ */
+function toTelemetryTime(date) {
+  return date.toISOString().slice(0, 16).replace('T', ' ');
+}
+
+/**
+ * Parse a telemetry timestamp: UTC, with or without an offset.
+ * @param {*} value - The stamp from the response.
+ * @returns {Date|null} The date, or null when it does not parse.
+ */
+function parseTelemetryTime(value) {
+  if (typeof value !== 'string' || value === '') {
+    return null;
+  }
+  const hasZone = /(Z|[+-]\d\d:?\d\d)$/i.test(value);
+  const date = new Date(hasZone ? value : `${value.replace(' ', 'T')}Z`);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
 
 const TOKEN_REFRESH_BUFFER_SECONDS = 60;
 const DEFAULT_EXPIRES_IN_SECONDS = 3600;
@@ -126,6 +165,47 @@ export class MELCloudHomeApi {
       throw new Error('MELCloud Home: no WebSocket hash returned');
     }
     return hash;
+  }
+
+  /**
+   * Fetch the latest Wi-Fi signal the unit's adapter uploaded, from the
+   * telemetry series the MELCloud Home app charts. The top-level `rssi` of
+   * `/context` stopped updating in September 2026, hence this call. Some
+   * adapters upload every few minutes, others only on a change; either way
+   * the response starts with the last reading before the window.
+   * @param {string} unitId - The unit id.
+   * @returns {Promise<{value: number, time: Date}|null>} The newest reading, or
+   *   null when the response holds none (an empty answer, or a 304).
+   */
+  async getWifiSignal(unitId) {
+    const accessToken = await this.getAccessToken();
+    const to = new Date(this.now());
+    const from = new Date(to.getTime() - WIFI_SIGNAL_WINDOW_HOURS * 3600 * 1000);
+    const { status, data } = await this.client.get(
+      `${API_ENDPOINT}/telemetry/telemetry/actual/${encodeURIComponent(unitId)}`,
+      {
+        headers: { ...TELEMETRY_HEADERS, Authorization: `Bearer ${accessToken}` },
+        params: { from: toTelemetryTime(from), to: toTelemetryTime(to), measure: 'rssi' },
+        validateStatus: (code) => (code >= 200 && code < 300) || code === 304,
+      },
+    );
+    if (status === 304) {
+      return null;
+    }
+    let latest = null;
+    ((data && data.measureData) || []).forEach((measure) => {
+      ((measure && measure.values) || []).forEach((point) => {
+        const time = parseTelemetryTime(point && point.time);
+        const value = Math.round(Number(point && point.value));
+        if (!time || point.value === null || point.value === '' || !Number.isFinite(value)) {
+          return;
+        }
+        if (!latest || time > latest.time) {
+          latest = { value, time };
+        }
+      });
+    });
+    return latest;
   }
 
   /**

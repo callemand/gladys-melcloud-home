@@ -25,6 +25,12 @@ import { COMMAND_INIT_WAIT, createInitGate } from './src/initGate.js';
 import { createPendingStates } from './src/pendingStates.js';
 import { createWidgetRefresher } from './src/widgetRefresh.js';
 import {
+  WIFI_SIGNAL_INTERVAL,
+  WIFI_SIGNAL_RETRY_DELAY,
+  createSerialRefresh,
+  createWifiSignalReader,
+} from './src/wifiSignal.js';
+import {
   REMOTE_WIDGET_KEY,
   buildRemoteContent,
   buildRemoteMessageContent,
@@ -66,6 +72,22 @@ function rememberCommands(reportedStates, changes) {
   changes.forEach(({ featureExternalId, value }) => {
     pendingStates.set(featureExternalId, value, reported.get(featureExternalId));
   });
+}
+
+/**
+ * Publish the states read from a unit. The numeric ones go out on every read,
+ * with the commanded values on top; a text state (the unit's error) only when
+ * it changed, as the core asks: it is the same "OK" read after read.
+ * @param {Array} states - The states of one unit.
+ * @returns {Promise<void>} Nothing.
+ */
+async function publishUnitStates(states) {
+  const applied = pendingStates.apply(states);
+  await gladys.publishStates(applied.filter((state) => 'state' in state));
+  const texts = applied.filter((state) => !('state' in state));
+  if (texts.length > 0) {
+    await gladys.publishChangedStates(texts);
+  }
 }
 
 /**
@@ -179,7 +201,7 @@ async function refreshAllStates() {
   for (const device of devices) {
     const states = await registry.readStates(api, device);
     if (states) {
-      await gladys.publishStates(pendingStates.apply(states));
+      await publishUnitStates(states);
     }
   }
   refreshWidgets();
@@ -270,6 +292,7 @@ gladys.onWidgetGet(REMOTE_WIDGET_KEY, async ({ settings }) => {
     settings,
     pending: pendingStates,
     roomName: roomNameOf(settings.unit),
+    wifiSignal: wifiSignal.latest(unit.id),
   });
 });
 
@@ -295,6 +318,87 @@ gladys.onWidgetAction(REMOTE_WIDGET_KEY, async (actionKey, params, { settings, v
   return message;
 });
 
+// --- Wi-Fi signal ------------------------------------------------------------
+const wifiSignal = createWifiSignalReader({
+  getWifiSignal: (unitId) => api.getWifiSignal(unitId),
+});
+let wifiSignalTimer = null;
+let wifiSignalRetryTimer = null;
+
+/**
+ * Read and publish the Wi-Fi signal of every created device that has the
+ * feature (devices created before 1.7.0 get it from Discovery, "Update").
+ * One telemetry request per unit, one unit after the other. The units whose
+ * request failed are read once more WIFI_SIGNAL_RETRY_DELAY later.
+ * @param {Set<string>} [onlyUnitIds] - Read only these units (a retry, which
+ *   is not retried itself).
+ * @returns {Promise<void>} Nothing.
+ */
+async function doRefreshWifiSignals(onlyUnitIds) {
+  if (!api) {
+    return;
+  }
+  const devices =
+    gladys.devices && gladys.devices.length ? gladys.devices : await gladys.getDevices();
+  const failedUnitIds = new Set();
+  for (const device of devices) {
+    const feature = (device.features || []).find((f) =>
+      String(f.external_id).endsWith(':wifi-signal'),
+    );
+    const match = feature ? await registry.findUnit(api, device.external_id) : null;
+    if (!match || !api || (onlyUnitIds && !onlyUnitIds.has(match.unit.id))) {
+      continue;
+    }
+    const state = await wifiSignal.read(match.unit.id, feature.external_id);
+    if (wifiSignal.failed(match.unit.id)) {
+      failedUnitIds.add(match.unit.id);
+    }
+    if (state) {
+      // The widget shows the signal in its status list.
+      refreshWidgets();
+      try {
+        await gladys.publishStates([state]);
+      } catch (e) {
+        // Published again on the next round.
+        wifiSignal.forget();
+        logger.warn('Failed to publish a Wi-Fi signal to Gladys:', e.message);
+      }
+    }
+  }
+  if (!onlyUnitIds && failedUnitIds.size > 0) {
+    clearTimeout(wifiSignalRetryTimer);
+    wifiSignalRetryTimer = setTimeout(() => {
+      wifiSignalRetryTimer = null;
+      refreshWifiSignals(failedUnitIds);
+    }, WIFI_SIGNAL_RETRY_DELAY);
+    wifiSignalRetryTimer.unref();
+  }
+}
+
+// One read at a time; a full read asked meanwhile runs after it.
+const refreshWifiSignals = createSerialRefresh(doRefreshWifiSignals);
+
+/**
+ * Read the signals now, then every WIFI_SIGNAL_INTERVAL.
+ * @returns {void} Nothing.
+ */
+function startWifiSignals() {
+  refreshWifiSignals();
+  if (!wifiSignalTimer) {
+    wifiSignalTimer = setInterval(() => refreshWifiSignals(), WIFI_SIGNAL_INTERVAL);
+    wifiSignalTimer.unref();
+  }
+}
+
+// A device created or updated from Discovery may have just gained the feature:
+// read its signal at once rather than at the next round.
+const onDeviceSaved = () => {
+  wifiSignal.forget();
+  refreshWifiSignals();
+};
+gladys.onDeviceCreated(onDeviceSaved);
+gladys.onDeviceUpdated(onDeviceSaved);
+
 // --- Polling -----------------------------------------------------------------
 gladys.onPoll(async (device) => {
   if (!api) {
@@ -302,7 +406,7 @@ gladys.onPoll(async (device) => {
   }
   const states = await registry.readStates(api, device);
   if (states) {
-    await gladys.publishStates(pendingStates.apply(states));
+    await publishUnitStates(states);
   }
 });
 
@@ -322,6 +426,8 @@ gladys.onConfigUpdated(async (newConfig) => {
   await publishDevices();
   // The hash is tied to the account.
   realtime.restart();
+  wifiSignal.forget();
+  refreshWifiSignals();
 });
 
 // --- Connection lifecycle ----------------------------------------------------
@@ -335,6 +441,7 @@ gladys.on('connected', async () => {
     await initApi();
     await publishDevices();
     realtime.start();
+    startWifiSignals();
   } catch (e) {
     logger.error('MELCloud Home initialization failed:', e.message);
   }
@@ -346,6 +453,8 @@ gladys.on('connected', async () => {
 gladys.handleShutdown((signal) => {
   logger.info(`Received ${signal} -> graceful shutdown`);
   realtime.stop();
+  clearInterval(wifiSignalTimer);
+  clearTimeout(wifiSignalRetryTimer);
 });
 
 // --- Startup -----------------------------------------------------------------

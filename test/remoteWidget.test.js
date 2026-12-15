@@ -152,6 +152,42 @@ test('the status list reads the unit state with the core labels', () => {
   assert.equal(statusValue(positioned, 'Horizontal swing').fr, 'Position 1 (Gauche)');
 });
 
+test('the status list shows the Wi-Fi signal, coloured by its strength', () => {
+  const row = (dbm) =>
+    byType(buildRemoteContent(gladys, buildUnit(), { wifiSignal: dbm }), 'status')[0].items.find(
+      (item) => item.label.en === 'Wi-Fi',
+    );
+  assert.equal(row(undefined), undefined, 'no row before the first reading');
+  assert.deepEqual(
+    { value: row(-57).value, icon: row(-57).icon, color: row(-57).color },
+    { value: '\u221257 dBm', icon: 'wifi', color: 'success' },
+  );
+  assert.equal(row(-67).color, 'success');
+  assert.equal(row(-68).color, 'warning');
+  assert.equal(row(-80).color, 'warning');
+  assert.equal(row(-81).color, 'danger');
+  const content = buildRemoteContent(gladys, buildUnit(), { wifiSignal: -74 });
+  assert.deepEqual(validateWidgetContent(content), []);
+});
+
+test('the status list shows an error only while the unit reports one', () => {
+  const errorRow = (settings) =>
+    byType(buildRemoteContent(gladys, buildUnit({ settings })), 'status')[0].items.find(
+      (item) => item.label.en === 'Error',
+    );
+  assert.equal(errorRow({}), undefined, 'not reported');
+  assert.equal(errorRow({ IsInError: 'False', ErrorCode: '' }), undefined, 'no error');
+  const row = errorRow({ IsInError: 'True', ErrorCode: 'E6' });
+  assert.deepEqual(
+    { value: row.value, icon: row.icon, color: row.color, fr: row.label.fr },
+    { value: 'E6', icon: 'alert-triangle', color: 'danger', fr: 'Erreur' },
+  );
+  const content = buildRemoteContent(gladys, buildUnit({ settings: { IsInError: 'True' } }), {
+    wifiSignal: -90,
+  });
+  assert.deepEqual(validateWidgetContent(content), []);
+});
+
 test('a unit without vanes shows no swing row and no swing field', () => {
   const unit = buildUnit({
     settings: { VaneVerticalDirection: undefined, VaneHorizontalDirection: undefined },
