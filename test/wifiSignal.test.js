@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { createWifiSignalReader } from '../src/wifiSignal.js';
+import { createSerialRefresh, createWifiSignalReader } from '../src/wifiSignal.js';
 
 const at = (iso, value) => ({ value, time: new Date(iso) });
 
@@ -94,4 +94,56 @@ test('a failed request is remembered until the unit answers again', async () => 
   assert.equal(reader.failed('u1'), true);
   await reader.read('u1', 'f1');
   assert.equal(reader.failed('u1'), false);
+});
+
+test('reads run one at a time, a retry joins the read in flight', async () => {
+  const calls = [];
+  let finish;
+  const refresh = createSerialRefresh((only) => {
+    calls.push(only);
+    return new Promise((resolve) => {
+      finish = resolve;
+    });
+  });
+  const first = refresh();
+  await Promise.resolve();
+  assert.equal(refresh(new Set(['u1'])), first, 'the retry joins');
+  finish();
+  await first;
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(calls, [undefined], 'the retry is not run again');
+});
+
+test('a full read asked during a read runs again once it ends, once', async () => {
+  const calls = [];
+  const finishes = [];
+  const refresh = createSerialRefresh((only) => {
+    calls.push(only);
+    return new Promise((resolve) => finishes.push(resolve));
+  });
+  const retry = new Set(['u1']);
+  const first = refresh(retry);
+  await Promise.resolve();
+  refresh();
+  refresh();
+  finishes[0]();
+  await first;
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(calls, [retry, undefined]);
+  finishes[1]();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(calls.length, 2, 'no third read');
+});
+
+test('a failed read is logged and does not block the next one', async () => {
+  let calls = 0;
+  const refresh = createSerialRefresh(async () => {
+    calls += 1;
+    if (calls === 1) {
+      throw new Error('boom');
+    }
+  });
+  await refresh();
+  await refresh();
+  assert.equal(calls, 2);
 });

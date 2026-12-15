@@ -27,6 +27,7 @@ import { createWidgetRefresher } from './src/widgetRefresh.js';
 import {
   WIFI_SIGNAL_INTERVAL,
   WIFI_SIGNAL_RETRY_DELAY,
+  createSerialRefresh,
   createWifiSignalReader,
 } from './src/wifiSignal.js';
 import {
@@ -323,7 +324,6 @@ const wifiSignal = createWifiSignalReader({
 });
 let wifiSignalTimer = null;
 let wifiSignalRetryTimer = null;
-let wifiSignalInFlight = null;
 
 /**
  * Read and publish the Wi-Fi signal of every created device that has the
@@ -375,21 +375,8 @@ async function doRefreshWifiSignals(onlyUnitIds) {
   }
 }
 
-/**
- * Refresh the Wi-Fi signals, joining a refresh already in flight.
- * @param {Set<string>} [onlyUnitIds] - Read only these units.
- * @returns {Promise<void>} Nothing.
- */
-function refreshWifiSignals(onlyUnitIds) {
-  if (!wifiSignalInFlight) {
-    wifiSignalInFlight = doRefreshWifiSignals(onlyUnitIds)
-      .catch((e) => logger.warn('MELCloud Home Wi-Fi signal refresh failed:', e.message))
-      .finally(() => {
-        wifiSignalInFlight = null;
-      });
-  }
-  return wifiSignalInFlight;
-}
+// One read at a time; a full read asked meanwhile runs after it.
+const refreshWifiSignals = createSerialRefresh(doRefreshWifiSignals);
 
 /**
  * Read the signals now, then every WIFI_SIGNAL_INTERVAL.

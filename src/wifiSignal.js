@@ -29,6 +29,41 @@ function describeBody(error) {
 }
 
 /**
+ * Run the signal reads one at a time. A read asked while another one runs
+ * joins it, except a full read (no unit list), which runs again once that one
+ * ends: the running read listed the devices earlier, so it misses a feature a
+ * device saved meanwhile has just gained. A retry asked during a full read
+ * joins it, as the full read covers its units.
+ * @param {Function} run - (onlyUnitIds) => Promise, the read itself.
+ * @returns {Function} (onlyUnitIds) => Promise of the read in flight.
+ */
+export function createSerialRefresh(run) {
+  let inFlight = null;
+  let fullReadAsked = false;
+
+  const refresh = (onlyUnitIds) => {
+    if (inFlight) {
+      if (!onlyUnitIds) {
+        fullReadAsked = true;
+      }
+      return inFlight;
+    }
+    inFlight = Promise.resolve()
+      .then(() => run(onlyUnitIds))
+      .catch((e) => logger.warn('MELCloud Home Wi-Fi signal refresh failed:', e.message))
+      .finally(() => {
+        inFlight = null;
+        if (fullReadAsked) {
+          fullReadAsked = false;
+          refresh();
+        }
+      });
+    return inFlight;
+  };
+  return refresh;
+}
+
+/**
  * Build the reader that turns the newest reading of each unit into a state to
  * publish, once per reading.
  * @param {object} options - Options.
