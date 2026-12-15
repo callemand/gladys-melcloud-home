@@ -30,11 +30,14 @@ function describeBody(error) {
  * publish, once per reading.
  * @param {object} options - Options.
  * @param {Function} options.getWifiSignal - (unitId) => Promise<{value, time}|null>.
- * @returns {{read: Function, forget: Function}} The reader.
+ * @returns {{read: Function, latest: Function, forget: Function}} The reader.
  */
 export function createWifiSignalReader({ getWifiSignal }) {
   // Time of the last reading published, by feature external id.
   const published = new Map();
+  // The newest reading ({value, time}), by unit id, for the widget. An adapter only
+  // uploads when its signal moves, so an old reading is still the current one.
+  const latestValues = new Map();
 
   return {
     /**
@@ -59,6 +62,10 @@ export function createWifiSignalReader({ getWifiSignal }) {
         return null;
       }
       const time = reading.time.getTime();
+      const latest = latestValues.get(unitId);
+      if (!latest || latest.time <= time) {
+        latestValues.set(unitId, { value: reading.value, time });
+      }
       if (published.has(featureExternalId) && published.get(featureExternalId) >= time) {
         return null;
       }
@@ -68,6 +75,17 @@ export function createWifiSignalReader({ getWifiSignal }) {
         state: reading.value,
         created_at: reading.time.toISOString(),
       };
+    },
+
+    /**
+     * The newest signal read for a unit.
+     * @param {string} unitId - The MELCloud unit id.
+     * @returns {number|undefined} The signal in dBm, or undefined before the
+     *   first reading.
+     */
+    latest(unitId) {
+      const latest = latestValues.get(unitId);
+      return latest ? latest.value : undefined;
     },
 
     /**

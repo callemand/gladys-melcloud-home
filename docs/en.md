@@ -34,7 +34,7 @@ already listed in the Discovery screen — run a scan to refresh the list.
   **Horizontal swing** (auto, swing or a fixed position). Two read-only
   values help diagnose the link: the adapter's **Wi-Fi signal** (in dBm, -90
   to -30; read every 30 minutes and stamped with the time it was measured)
-  and the **Error** the unit reports ("OK", or its error code).
+  and the **Error code** the unit reports ("OK", or its error code).
 - **Air-to-water units (Ecodan heat pumps)** expose **Power**, a **Zone 1
   temperature** setpoint and read-only **Zone 1 room temperature**, an
   **Outdoor temperature** sensor, and — when a hot water tank is present —
@@ -43,7 +43,7 @@ already listed in the Discovery screen — run a scan to refresh the list.
 
 Create the ones you want to control. For a device created before version
 1.7.0, click **Update** in the Discovery screen to add the Wi-Fi signal and the
-error to it.
+error code to it.
 
 ## MELCloud heat pump widget
 

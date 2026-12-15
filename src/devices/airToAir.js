@@ -533,7 +533,7 @@ export function buildDevice(gladys, unit) {
       keep_history: true,
     },
     {
-      name: 'Error',
+      name: 'Error code',
       external_id: ids.feature(FEATURE.ERROR),
       category: DEVICE_FEATURE_CATEGORIES.TEXT,
       type: DEVICE_FEATURE_TYPES.TEXT.TEXT,

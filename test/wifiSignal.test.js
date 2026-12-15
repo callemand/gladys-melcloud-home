@@ -51,3 +51,23 @@ test('no reading or a failed request publishes nothing', async () => {
   });
   assert.equal(await failing.read('u1', 'f1'), null);
 });
+
+test('the widget gets the newest reading of a unit, even one published already', async () => {
+  const readings = [
+    at('2026-11-23T10:00:00Z', -64),
+    at('2026-11-23T10:00:00Z', -64),
+    at('2026-11-23T09:00:00Z', -70),
+    null,
+  ];
+  const reader = createWifiSignalReader({ getWifiSignal: async () => readings.shift() });
+  assert.equal(reader.latest('u1'), undefined, 'nothing before the first reading');
+  await reader.read('u1', 'f1');
+  await reader.read('u1', 'f1');
+  assert.equal(reader.latest('u1'), -64);
+  await reader.read('u1', 'f1');
+  assert.equal(reader.latest('u1'), -64, 'an older reading does not replace it');
+  await reader.read('u1', 'f1');
+  reader.forget();
+  assert.equal(reader.latest('u1'), -64, 'kept across an empty answer and forget');
+  assert.equal(reader.latest('u2'), undefined);
+});

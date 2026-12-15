@@ -13,9 +13,11 @@ import {
   AC_MODE,
   DEVICE_TYPE,
   FEATURE,
+  NO_ERROR_TEXT,
   buildDevice,
   getModeTemperatureBounds,
   getTemperatureStep,
+  readErrorText,
   readStates,
 } from '../devices/airToAir.js';
 
@@ -58,6 +60,9 @@ const LABELS = {
   turnOn: text('Turn on', 'Allumer', 'Einschalten', 'Encender'),
   turnOff: text('Turn off', 'Éteindre', 'Ausschalten', 'Apagar'),
   settings: text('Settings', 'Réglages', 'Einstellungen', 'Ajustes'),
+  // German and Spanish come with the pull request, once the rows are tested.
+  wifi: { en: 'Wi-Fi', fr: 'Wi-Fi' },
+  error: { en: 'Error', fr: 'Erreur' },
   turnedOn: text('Starting up', 'En cours de démarrage', 'Wird gestartet', 'Arrancando'),
   turnedOff: text('Shutting down', "En cours d'extinction", 'Wird ausgeschaltet', 'Apagándose'),
   settingsSent: text(
@@ -335,15 +340,21 @@ function buildSettingsFields(settings) {
  * @param {object} [options.settings] - The widget instance settings.
  * @param {object} [options.pending] - The store of createPendingStates.
  * @param {string} [options.roomName] - Name of the Gladys room of the device.
+ * @param {number} [options.wifiSignal] - The adapter's Wi-Fi signal, in dBm.
  * @returns {object} The widget content.
  */
-export function buildRemoteContent(gladys, unit, { settings = {}, pending, roomName } = {}) {
+export function buildRemoteContent(
+  gladys,
+  unit,
+  { settings = {}, pending, roomName, wifiSignal } = {},
+) {
   const ids = gladys.externalIds(DEVICE_TYPE, unit.id);
   const states = currentStates(gladys, unit, pending);
   const isOn = states.get(ids.feature(FEATURE.POWER)) === 1;
   const unitSettingList = unitSettings(gladys, unit, states);
   const roomFeature = ids.feature(FEATURE.ROOM_TEMPERATURE);
   const targetFeature = ids.feature(FEATURE.TEMPERATURE);
+  const errorText = readErrorText(unit);
 
   const components = [
     { type: 'value', device_feature: roomFeature, label: LABELS.room, icon: 'thermometer' },
@@ -380,6 +391,11 @@ export function buildRemoteContent(gladys, unit, { settings = {}, pending, roomN
           icon: setting.icon,
           value: setting.labels[setting.current],
         })),
+      ...(Number.isFinite(wifiSignal) ? [wifiItem(wifiSignal)] : []),
+      // Only while the unit reports one: a permanent "OK" row says nothing.
+      ...(errorText && errorText !== NO_ERROR_TEXT
+        ? [{ label: LABELS.error, icon: 'alert-triangle', value: errorText, color: 'danger' }]
+        : []),
     ],
   });
 
@@ -413,6 +429,31 @@ export function buildRemoteContent(gladys, unit, { settings = {}, pending, roomN
   );
 
   return { version: 1, ttl_seconds: CONTENT_TTL_SECONDS, components };
+}
+
+// Colour of the Wi-Fi icon: from the usual Wi-Fi landmarks, -67 dBm is still
+// reliable, below -80 dBm the link drops.
+const WIFI_GOOD = -67;
+const WIFI_FAIR = -80;
+
+/**
+ * The status row of the adapter's Wi-Fi signal.
+ * @param {number} dbm - The signal, in dBm.
+ * @returns {object} The status item.
+ */
+function wifiItem(dbm) {
+  let color = 'danger';
+  if (dbm >= WIFI_GOOD) {
+    color = 'success';
+  } else if (dbm >= WIFI_FAIR) {
+    color = 'warning';
+  }
+  return {
+    label: LABELS.wifi,
+    icon: 'wifi',
+    value: `${String(Math.round(dbm)).replace('-', '−')} dBm`,
+    color,
+  };
 }
 
 const roundToStep = (value, step) => Math.round(value / step) * step;

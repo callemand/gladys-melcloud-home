@@ -34,8 +34,11 @@ donc déjà dans l'écran Découverte — lancez un scan pour rafraîchir la lis
   équipées de volets ajoutent **Balayage vertical** et **Balayage horizontal**
   (auto, balayage ou une position fixe). Deux informations en lecture seule
   aident à diagnostiquer la liaison : le **Signal Wi-Fi** de l'adaptateur (en
-  dBm, de -90 à -30 ; lu toutes les 30 minutes et daté de sa mesure) et
-  l'**Erreur** que l'unité signale (« OK », ou son code d'erreur).
+  dBm, de -90 à -30 ; lu toutes les 30 minutes et daté de sa mesure) et le
+  **Code d'erreur** que l'unité signale (« OK », ou son code d'erreur). Dans
+  la carte « Appareils » d'un tableau de bord, Gladys affiche ce code sous le
+  nom de son type, « Texte », et non sous son nom : c'est ce que Gladys fait
+  pour une fonctionnalité qui est la seule de son type sur l'appareil.
 - Les **unités air-eau (pompes à chaleur Ecodan)** exposent **Marche/Arrêt**,
   une consigne **Température zone 1** et la **Température ambiante zone 1** en
   lecture seule, un capteur **Température extérieure**, et — si un ballon d'eau
@@ -44,7 +47,8 @@ donc déjà dans l'écran Découverte — lancez un scan pour rafraîchir la lis
 
 Créez celles que vous souhaitez piloter. Pour un appareil déjà créé avant la
 version 1.7.0, cliquez sur **Mettre à jour** dans l'écran Découverte pour lui
-ajouter le signal Wi-Fi et l'erreur.
+ajouter le signal Wi-Fi et le code d'erreur (Gladys garde alors les noms des
+fonctionnalités déjà créées).
 
 ## Widget PAC MELCloud
 
@@ -56,10 +60,21 @@ PAC air-air. Il affiche :
   pièce de l'appareil dans Gladys, par exemple « Temp. salon » et « Consigne »,
   sur une version de Gladys qui sait nommer les courbes d'un widget ;
   ailleurs, elle affiche les noms des fonctionnalités ;
-- l'état : marche, mode, ventilation, balayage vertical et horizontal ;
+- l'état : marche, mode, ventilation, balayage vertical et horizontal, et le
+  signal Wi-Fi, avec une icône verte au-dessus de −67 dBm, orange jusqu'à
+  −80 dBm et rouge en dessous. Quand l'unité signale une panne, une ligne
+  **Erreur** rouge affiche son code ; elle n'apparaît pas sinon ;
 - quatre boutons : **Allumer / Éteindre**, **−** et **+** sur la consigne (par
   0,5 °C quand la PAC le permet), et **Réglages**, qui ouvre un formulaire pour
   changer le mode, la ventilation et les deux balayages en une fois.
+
+## Être prévenu d'une panne
+
+Dans une scène, choisissez le déclencheur **Changement d'état de l'appareil**,
+la fonctionnalité **Code d'erreur** de la PAC (« Texte » dans la liste), la
+condition **différent** et la valeur `OK`. Cochez **Exécuter seulement lorsque
+le seuil est passé** : la scène part une fois quand la panne apparaît, et non à
+chaque relevé.
 
 ## Remarques
 

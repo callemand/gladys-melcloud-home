@@ -514,6 +514,7 @@ test('buildDevice adds a read-only Wi-Fi signal in dBm and a text error feature'
     },
   );
   const error = device.features.find((f) => f.external_id === 'ext:test:ata:unit-1:error');
+  assert.equal(error.name, 'Error code');
   assert.equal(error.category, 'text');
   assert.equal(error.type, 'text');
   assert.equal(error.read_only, true);

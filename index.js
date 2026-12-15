@@ -287,6 +287,7 @@ gladys.onWidgetGet(REMOTE_WIDGET_KEY, async ({ settings }) => {
     settings,
     pending: pendingStates,
     roomName: roomNameOf(settings.unit),
+    wifiSignal: wifiSignal.latest(unit.id),
   });
 });
 
@@ -341,6 +342,8 @@ async function doRefreshWifiSignals() {
     }
     const state = await wifiSignal.read(match.unit.id, feature.external_id);
     if (state) {
+      // The widget shows the signal in its status list.
+      refreshWidgets();
       try {
         await gladys.publishStates([state]);
       } catch (e) {
