@@ -24,7 +24,11 @@ import { createRealtimeClient } from './src/realtime.js';
 import { COMMAND_INIT_WAIT, createInitGate } from './src/initGate.js';
 import { createPendingStates } from './src/pendingStates.js';
 import { createWidgetRefresher } from './src/widgetRefresh.js';
-import { WIFI_SIGNAL_INTERVAL, createWifiSignalReader } from './src/wifiSignal.js';
+import {
+  WIFI_SIGNAL_INTERVAL,
+  WIFI_SIGNAL_RETRY_DELAY,
+  createWifiSignalReader,
+} from './src/wifiSignal.js';
 import {
   REMOTE_WIDGET_KEY,
   buildRemoteContent,
@@ -318,29 +322,37 @@ const wifiSignal = createWifiSignalReader({
   getWifiSignal: (unitId) => api.getWifiSignal(unitId),
 });
 let wifiSignalTimer = null;
+let wifiSignalRetryTimer = null;
 let wifiSignalInFlight = null;
 
 /**
  * Read and publish the Wi-Fi signal of every created device that has the
  * feature (devices created before 1.7.0 get it from Discovery, "Update").
- * One telemetry request per unit, one unit after the other.
+ * One telemetry request per unit, one unit after the other. The units whose
+ * request failed are read once more WIFI_SIGNAL_RETRY_DELAY later.
+ * @param {Set<string>} [onlyUnitIds] - Read only these units (a retry, which
+ *   is not retried itself).
  * @returns {Promise<void>} Nothing.
  */
-async function doRefreshWifiSignals() {
+async function doRefreshWifiSignals(onlyUnitIds) {
   if (!api) {
     return;
   }
   const devices =
     gladys.devices && gladys.devices.length ? gladys.devices : await gladys.getDevices();
+  const failedUnitIds = new Set();
   for (const device of devices) {
     const feature = (device.features || []).find((f) =>
       String(f.external_id).endsWith(':wifi-signal'),
     );
     const match = feature ? await registry.findUnit(api, device.external_id) : null;
-    if (!match || !api) {
+    if (!match || !api || (onlyUnitIds && !onlyUnitIds.has(match.unit.id))) {
       continue;
     }
     const state = await wifiSignal.read(match.unit.id, feature.external_id);
+    if (wifiSignal.failed(match.unit.id)) {
+      failedUnitIds.add(match.unit.id);
+    }
     if (state) {
       // The widget shows the signal in its status list.
       refreshWidgets();
@@ -353,15 +365,24 @@ async function doRefreshWifiSignals() {
       }
     }
   }
+  if (!onlyUnitIds && failedUnitIds.size > 0) {
+    clearTimeout(wifiSignalRetryTimer);
+    wifiSignalRetryTimer = setTimeout(() => {
+      wifiSignalRetryTimer = null;
+      refreshWifiSignals(failedUnitIds);
+    }, WIFI_SIGNAL_RETRY_DELAY);
+    wifiSignalRetryTimer.unref();
+  }
 }
 
 /**
  * Refresh the Wi-Fi signals, joining a refresh already in flight.
+ * @param {Set<string>} [onlyUnitIds] - Read only these units.
  * @returns {Promise<void>} Nothing.
  */
-function refreshWifiSignals() {
+function refreshWifiSignals(onlyUnitIds) {
   if (!wifiSignalInFlight) {
-    wifiSignalInFlight = doRefreshWifiSignals()
+    wifiSignalInFlight = doRefreshWifiSignals(onlyUnitIds)
       .catch((e) => logger.warn('MELCloud Home Wi-Fi signal refresh failed:', e.message))
       .finally(() => {
         wifiSignalInFlight = null;
@@ -377,7 +398,7 @@ function refreshWifiSignals() {
 function startWifiSignals() {
   refreshWifiSignals();
   if (!wifiSignalTimer) {
-    wifiSignalTimer = setInterval(refreshWifiSignals, WIFI_SIGNAL_INTERVAL);
+    wifiSignalTimer = setInterval(() => refreshWifiSignals(), WIFI_SIGNAL_INTERVAL);
     wifiSignalTimer.unref();
   }
 }
@@ -446,6 +467,7 @@ gladys.handleShutdown((signal) => {
   logger.info(`Received ${signal} -> graceful shutdown`);
   realtime.stop();
   clearInterval(wifiSignalTimer);
+  clearTimeout(wifiSignalRetryTimer);
 });
 
 // --- Startup -----------------------------------------------------------------

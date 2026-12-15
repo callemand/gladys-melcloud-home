@@ -9,6 +9,9 @@
 import { logger } from '@gladysassistant/integration-sdk';
 
 export const WIFI_SIGNAL_INTERVAL = 30 * 60 * 1000;
+// A failed request is tried once more after this delay, then waits for the
+// next round: MELCloud answers some of them with an HTTP 500.
+export const WIFI_SIGNAL_RETRY_DELAY = 2 * 60 * 1000;
 
 /**
  * The start of the body of a failed request, for the log: what MELCloud says
@@ -30,7 +33,7 @@ function describeBody(error) {
  * publish, once per reading.
  * @param {object} options - Options.
  * @param {Function} options.getWifiSignal - (unitId) => Promise<{value, time}|null>.
- * @returns {{read: Function, latest: Function, forget: Function}} The reader.
+ * @returns {{read: Function, failed: Function, latest: Function, forget: Function}} The reader.
  */
 export function createWifiSignalReader({ getWifiSignal }) {
   // Time of the last reading published, by feature external id.
@@ -38,6 +41,8 @@ export function createWifiSignalReader({ getWifiSignal }) {
   // The newest reading ({value, time}), by unit id, for the widget. An adapter only
   // uploads when its signal moves, so an old reading is still the current one.
   const latestValues = new Map();
+  // Units whose last request failed.
+  const failedUnits = new Set();
 
   return {
     /**
@@ -52,11 +57,13 @@ export function createWifiSignalReader({ getWifiSignal }) {
       try {
         reading = await getWifiSignal(unitId);
       } catch (e) {
+        failedUnits.add(unitId);
         logger.warn(
           `MELCloud Home: no Wi-Fi signal for unit ${unitId}: ${e.message}${describeBody(e)}`,
         );
         return null;
       }
+      failedUnits.delete(unitId);
       if (!reading) {
         logger.debug(`MELCloud Home: no Wi-Fi signal reading for unit ${unitId} this time`);
         return null;
@@ -75,6 +82,16 @@ export function createWifiSignalReader({ getWifiSignal }) {
         state: reading.value,
         created_at: reading.time.toISOString(),
       };
+    },
+
+    /**
+     * Whether the last request for a unit failed (an empty answer is not a
+     * failure).
+     * @param {string} unitId - The MELCloud unit id.
+     * @returns {boolean} True when it failed.
+     */
+    failed(unitId) {
+      return failedUnits.has(unitId);
     },
 
     /**

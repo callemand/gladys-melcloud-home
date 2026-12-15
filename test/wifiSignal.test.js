@@ -71,3 +71,27 @@ test('the widget gets the newest reading of a unit, even one published already',
   assert.equal(reader.latest('u1'), -64, 'kept across an empty answer and forget');
   assert.equal(reader.latest('u2'), undefined);
 });
+
+test('a failed request is remembered until the unit answers again', async () => {
+  const answers = [
+    () => {
+      throw new Error('Request failed with status code 500');
+    },
+    () => null,
+    () => {
+      throw new Error('Request failed with status code 500');
+    },
+    () => at('2026-11-23T10:00:00Z', -64),
+  ];
+  const reader = createWifiSignalReader({ getWifiSignal: async () => answers.shift()() });
+  assert.equal(reader.failed('u1'), false);
+  await reader.read('u1', 'f1');
+  assert.equal(reader.failed('u1'), true);
+  assert.equal(reader.failed('u2'), false, 'per unit');
+  await reader.read('u1', 'f1');
+  assert.equal(reader.failed('u1'), false, 'an empty answer is not a failure');
+  await reader.read('u1', 'f1');
+  assert.equal(reader.failed('u1'), true);
+  await reader.read('u1', 'f1');
+  assert.equal(reader.failed('u1'), false);
+});
